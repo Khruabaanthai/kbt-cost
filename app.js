@@ -16,14 +16,14 @@ const PLACE='<span class="todo">Bếp chưa cập nhật</span>';
 
 
 /* ================= KBT Cost – lõi ứng dụng: đăng nhập, dữ liệu, điều hướng ================= */
-const APP_VERSION = '1.6.0';
+const APP_VERSION = '1.7.0';
 const USER_DOMAIN = (window.KBT_CONFIG && window.KBT_CONFIG.USER_DOMAIN) || 'kbt.app';
 
 /* ---------- dữ liệu & chỉ mục (được gán sau khi tải) ---------- */
 let D = null, META = null, BAR = null, SOT = null, BARMETA = null, SOTMETA = null, menuBy, dishBy, nvlBy, btpBy, chartBy, sopBy, used, cats, missingLines, nvlLabel;
 let CFG = { nav: { order: {}, names: {}, hidden: [], secNames: {} }, custom: [] }, CUS = {};
 const cfgNorm = c => { c = c || {}; c.nav ??= {}; c.nav.order ??= {}; c.nav.names ??= {}; c.nav.hidden ??= []; c.nav.secNames ??= {}; c.custom ??= []; return c; };
-let ME = { email: '', role: 'viewer', name: '' };
+let ME = { email: '', role: 'viewer', name: '', sections: [] };
 function setData(d, images) {
   D = d;
   (images || []).forEach(([code, img]) => { const c = d.charts.find(x => x.code === code); if (c) c.img = img; });
@@ -62,9 +62,9 @@ function makeBackend() {
     async signOut() { await sb.auth.signOut(); },
     async changePassword(pw) { const { error } = await sb.auth.updateUser({ password: pw }); if (error) throw error; },
     async me(session) {
-      const { data, error } = await sb.from('kbt_members').select('role,full_name,active').eq('user_id', session.user.id).maybeSingle();
+      const { data, error } = await sb.from('kbt_members').select('*').eq('user_id', session.user.id).maybeSingle();
       if (error) throw error;
-      return { email: session.user.email, role: data?.role || 'viewer', name: data?.full_name || '', active: data ? data.active !== false : true };
+      return { email: session.user.email, role: data?.role || 'viewer', name: data?.full_name || '', active: data ? data.active !== false : true, sections: Array.isArray(data?.sections) ? data.sections : [] };
     },
     async dataStamp() { const { data, error } = await sb.from('kbt_dataset').select('key,updated_at').neq('key', 'log').not('key', 'like', 'img:%'); if (error) throw error; return data.length ? data.map(r => r.key + ':' + r.updated_at).sort().join('|') : null; },
     async loadAll() {
@@ -131,7 +131,7 @@ $('#lgShow').addEventListener('click', () => { const p = $('#lgPass'); p.type = 
 
 async function afterLogin(session, fresh) {
   try { ME = await API.me(session); await cache.set('me', ME); }
-  catch (e) { const c = await cache.get('me'); if (c && c.email === session.user.email) ME = c; else ME = { email: session.user.email, role: 'viewer' }; }
+  catch (e) { const c = await cache.get('me'); if (c && c.email === session.user.email) ME = c; else ME = { email: session.user.email, role: 'viewer', sections: [] }; }
   if (ME.active === false) { await API.signOut(); await cache.clear(); return showLogin('Tài khoản này đã bị khóa. Liên hệ quản trị để mở lại.'); }
   document.body.classList.remove('locked');
   $('#login').hidden = true; $('#appRoot').hidden = false;
@@ -176,6 +176,8 @@ function setSync(msg) {
 const st = { mod: 'tongquan', sel: {} };
 let MODS = [];
 function isAdmin() { return ME.role === 'admin'; }
+// Quyền xem theo khu vực (Bếp / Bar / Bếp tổng / Khác). Quản trị xem tất cả; máy chủ cũng chặn theo đúng quyền này.
+function canSee(sec) { return isAdmin() || sec === 'sys' || (ME.sections || []).includes(sec); }
 const SECS = [{ id: 'bep', name: 'Bếp' }, { id: 'bar', name: 'Bar' }, { id: 'sot', name: 'Bếp tổng' }, { id: 'khac', name: 'Khác' }];
 function buildMods() {
   MODS = [];
@@ -205,13 +207,14 @@ function buildMods() {
     { id: 'sot-ct', sec: 'sot', name: 'Công thức sốt', n: SOT.recipes.length },
     { id: 'sot-nvl', sec: 'sot', name: 'Danh mục NVL', n: SOT.nvl.length });
   CFG.custom.forEach(c => MODS.push({ id: 'cus-' + c.id, sec: c.sec, name: c.name, n: CUS[c.id]?.rows?.length || 0, cus: true }));
+  if (!isAdmin()) MODS = MODS.filter(m => canSee(m.sec));
   MODS.forEach(m => { m.orig = m.name; if (CFG.nav.names[m.id]) m.name = CFG.nav.names[m.id]; });
   ALLMODS = MODS.slice();
   MODS = MODS.filter(m => !CFG.nav.hidden.includes(m.id));
   const ord = (sec, id) => { const o = CFG.nav.order[sec] || []; const i = o.indexOf(id); return i < 0 ? 1e3 + ALLMODS.findIndex(m => m.id === id) : i; };
   MODS.sort((a, b) => a.sec === b.sec ? ord(a.sec, a.id) - ord(b.sec, b.id) : 0);
   ALLMODS.sort((a, b) => a.sec === b.sec ? ord(a.sec, a.id) - ord(b.sec, b.id) : 0);
-  if (isAdmin()) MODS.push({ id: 'capnhat', sec: 'sys', name: 'Cập nhật dữ liệu' }, { id: 'tuychinh', sec: 'sys', name: 'Tùy chỉnh menu & phân hệ' }, { id: 'nhatky', sec: 'sys', name: 'Nhật ký thay đổi' });
+  if (isAdmin()) MODS.push({ id: 'capnhat', sec: 'sys', name: 'Cập nhật dữ liệu' }, { id: 'tuychinh', sec: 'sys', name: 'Tùy chỉnh menu & phân hệ' }, { id: 'nhatky', sec: 'sys', name: 'Nhật ký thay đổi' }, { id: 'nguoidung', sec: 'sys', name: 'Quản lý người dùng' });
   MODS.push({ id: 'taikhoan', sec: 'sys', name: 'Tài khoản' });
 }
 let ALLMODS = [];
@@ -1633,6 +1636,7 @@ VIEWS.taikhoan = function () {
       <dt>Tên đăng nhập</dt><dd>${esc(ME.email.replace('@' + USER_DOMAIN, ''))}</dd>
       ${ME.name ? `<dt>Họ tên</dt><dd>${esc(ME.name)}</dd>` : ''}
       <dt>Quyền</dt><dd><span class="pill ${ME.role === 'admin' ? 'good' : 'mute'}">${esc(roleName)}</span></dd>
+      ${ME.role !== 'admin' ? `<dt>Được xem</dt><dd>${esc(secLabel(ME.sections))}</dd>` : ''}
       <dt>Phiên bản app</dt><dd>${APP_VERSION}</dd></dl>
       <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:14px"><button class="btn" id="reload">Tải lại dữ liệu</button><button class="btn" id="logout">Đăng xuất</button></div></div></section>
     <section class="panel"><h3>Đổi mật khẩu</h3><form class="pad" id="pwf" style="display:grid;gap:10px">
@@ -1650,6 +1654,75 @@ VIEWS.taikhoan = function () {
     catch (err) { o.innerHTML = `<span class="pill bad">Chưa đổi được: ${esc(err.message)}</span>`; }
   };
   bindInstall(); applyZoom();
+};
+
+/* ================= Quản lý người dùng (chỉ quản trị) =================
+   Tạo tài khoản, phân quyền xem theo khu vực, đặt lại mật khẩu, khóa/mở.
+   Mọi thao tác đi qua hàm máy chủ netlify/functions/kbt-users.mjs (giữ khóa bí mật ở máy chủ). */
+const SEC_OPTS = [['bep', 'Bếp'], ['bar', 'Bar'], ['sot', 'Bếp tổng'], ['khac', 'Khác']];
+const secLabel = a => (a || []).map(s => (SEC_OPTS.find(x => x[0] === s) || [s, s])[1]).join(', ') || 'Chưa được xem khu vực nào';
+const secChecks = (name, cur) => `<div class="uchk">${SEC_OPTS.map(([k, l]) => `<label><input type="checkbox" name="${name}" value="${k}" ${(cur || []).includes(k) ? 'checked' : ''}> ${l}</label>`).join('')}</div>`;
+const checkedIn = (root, name) => [...root.querySelectorAll(`input[name="${name}"]:checked`)].map(i => i.value);
+async function usersApi(action, body) {
+  const s = await API.session(); if (!s) throw new Error('Phiên đăng nhập đã hết hạn. Đăng xuất rồi đăng nhập lại.');
+  let r;
+  try { r = await fetch('/.netlify/functions/kbt-users', { method: 'POST', headers: { 'content-type': 'application/json', Authorization: 'Bearer ' + s.access_token }, body: JSON.stringify({ action, ...(body || {}) }) }); }
+  catch (e) { throw new Error('Không kết nối được máy chủ. Kiểm tra mạng rồi thử lại.'); }
+  let d = null; try { d = await r.json(); } catch (e) { }
+  if (!r.ok) throw new Error(d?.error || ('Máy chủ báo lỗi ' + r.status));
+  return d;
+}
+VIEWS.nguoidung = function () {
+  if (!isAdmin()) return go('taikhoan');
+  $('#main').innerHTML = head('Quản lý người dùng', 'Tạo tài khoản, chọn khu vực được xem, đặt lại mật khẩu, khóa tài khoản. Người dùng mới chỉ được xem, không sửa được dữ liệu.') + `
+    <section class="panel"><h3>Thêm người dùng</h3><form class="pad ufrm" id="uf">
+      <label for="uName">Họ tên</label><input id="uName" required maxlength="80">
+      <label for="uUser">Tên đăng nhập (chữ thường, không dấu, không cách)</label><input id="uUser" required autocapitalize="none" spellcheck="false" maxlength="40" placeholder="vd: thanhtu">
+      <label for="uPw">Mật khẩu (ít nhất 8 ký tự)</label><input id="uPw" required minlength="8" autocomplete="new-password" autocapitalize="none" spellcheck="false">
+      <label>Được xem khu vực</label>${secChecks('uSec', ['bep', 'bar'])}
+      <div><button class="btn pri" id="ub">Tạo tài khoản</button></div><div id="uo"></div></form></section>
+    <section class="panel" style="margin-top:16px"><h3>Danh sách tài khoản</h3><div class="pad" id="ul">Đang tải…</div></section>`;
+  const out = (el, ok, msg) => { el.innerHTML = `<span class="pill ${ok ? 'good' : 'bad'}">${esc(msg)}</span>`; };
+  $('#uf').onsubmit = async e => {
+    e.preventDefault();
+    const username = $('#uUser').value.trim().toLowerCase(), name = $('#uName').value.trim(), password = $('#uPw').value, sections = checkedIn($('#uf'), 'uSec');
+    if (!/^[a-z0-9._-]{3,40}$/.test(username)) return out($('#uo'), false, 'Tên đăng nhập chỉ gồm chữ thường không dấu, số, dấu chấm, gạch; 3–40 ký tự.');
+    if (password.length < 8) return out($('#uo'), false, 'Mật khẩu cần ít nhất 8 ký tự.');
+    if (!sections.length) return out($('#uo'), false, 'Chọn ít nhất 1 khu vực được xem.');
+    $('#ub').disabled = true;
+    try { await usersApi('create', { username, name, password, sections }); out($('#uo'), true, `Đã tạo tài khoản ${username}.`); $('#uf').reset(); $('#uf').querySelectorAll('input[name="uSec"]').forEach(i => i.checked = ['bep', 'bar'].includes(i.value)); loadList(); }
+    catch (err) { out($('#uo'), false, 'Chưa tạo được: ' + err.message); }
+    finally { $('#ub').disabled = false; }
+  };
+  async function loadList() {
+    const box = $('#ul'); if (!box) return;
+    let list;
+    try { list = (await usersApi('list')).users || []; }
+    catch (err) { box.innerHTML = `<span class="pill bad">Không tải được danh sách: ${esc(err.message)}</span>`; return; }
+    list.sort((a, b) => (a.role === 'admin' ? 0 : 1) - (b.role === 'admin' ? 0 : 1) || String(a.username).localeCompare(String(b.username)));
+    box.innerHTML = list.map(u => {
+      const me = u.email === ME.email, adm = u.role === 'admin';
+      return `<div class="ucard${u.active ? '' : ' off'}" data-id="${esc(u.id)}">
+        <div class="uhead"><div><b>${esc(u.name || u.username)}</b> <span class="muted">· ${esc(u.username)}</span></div>
+          <div><span class="pill ${adm ? 'good' : 'mute'}">${adm ? 'Quản trị' : 'Người xem'}</span> ${u.active ? '' : '<span class="pill bad">Đã khóa</span>'}</div></div>
+        ${adm ? `<div class="muted">Xem và sửa tất cả${me ? ' (tài khoản của chị)' : ''}.</div>` : `
+        <div class="urow"><span class="muted">Được xem:</span>${secChecks('s-' + u.id, u.sections)}<button class="btn" data-act="sec">Lưu quyền</button></div>
+        <div class="urow"><input data-pw placeholder="Mật khẩu mới (≥ 8 ký tự)" minlength="8" autocomplete="new-password" autocapitalize="none" spellcheck="false"><button class="btn" data-act="pw">Đặt lại mật khẩu</button></div>
+        <div class="urow"><button class="btn" data-act="lock">${u.active ? 'Khóa tài khoản' : 'Mở khóa'}</button><span class="muted">${u.last_sign_in_at ? 'Đăng nhập gần nhất: ' + esc(fmtTime(u.last_sign_in_at)) : 'Chưa đăng nhập lần nào'}</span></div>`}
+        <div class="umsg"></div></div>`;
+    }).join('') || '<div class="muted">Chưa có tài khoản nào.</div>';
+    box.querySelectorAll('.ucard [data-act]').forEach(b => b.onclick = async () => {
+      const card = b.closest('.ucard'), id = card.dataset.id, u = list.find(x => x.id === id), msg = card.querySelector('.umsg');
+      b.disabled = true;
+      try {
+        if (b.dataset.act === 'sec') { const sections = checkedIn(card, 's-' + id); await usersApi('update', { id, sections }); out(msg, true, 'Đã lưu quyền: ' + secLabel(sections)); u.sections = sections; }
+        else if (b.dataset.act === 'pw') { const pw = card.querySelector('[data-pw]').value; if (pw.length < 8) throw new Error('Mật khẩu cần ít nhất 8 ký tự.'); await usersApi('resetpw', { id, password: pw }); card.querySelector('[data-pw]').value = ''; out(msg, true, 'Đã đặt mật khẩu mới. Gửi mật khẩu này cho người dùng.'); }
+        else if (b.dataset.act === 'lock') { await usersApi('update', { id, active: !u.active }); toast(u.active ? 'Đã khóa tài khoản.' : 'Đã mở khóa tài khoản.'); return loadList(); }
+      } catch (err) { out(msg, false, err.message); }
+      finally { b.disabled = false; }
+    });
+  }
+  loadList();
 };
 
 /* ================= Cài app lên điện thoại ================= */

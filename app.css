@@ -227,3 +227,12 @@ input.etx.bad,select.etx.bad{border-color:var(--bad);background:var(--bad-bg)}
 .uopt:has(input:checked){border-color:var(--accent);background:var(--accent-bg,rgba(0,120,80,.06))}
 details summary{cursor:pointer}
 @media (max-width:600px){.secpick .btn{font-size:15px;padding:10px 4px}}
+/* Quản lý người dùng */
+.ufrm{display:grid;gap:10px;max-width:520px}
+.uchk{display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center}
+.uchk label{display:inline-flex;gap:6px;align-items:center;font-weight:500}
+.ucard{border:1px solid var(--line);border-radius:12px;padding:12px 14px;margin-bottom:10px;display:grid;gap:8px}
+.ucard.off{opacity:.65;background:var(--sunk)}
+.uhead{display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;align-items:center}
+.urow{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center}
+.urow input[data-pw]{flex:1;min-width:180px}
